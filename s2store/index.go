@@ -22,8 +22,9 @@ type Location struct {
 }
 
 type NearestResult struct {
-	Location       *Location
-	DistanceMeters float64
+	Location        *Location
+	DistanceMeters  float64
+	DirectionScore  float64 // combined score used for ranking; equals DistanceMeters when no direction is available
 }
 
 /////////////////////////////////////////////////////////// SpatialIndex
@@ -82,6 +83,7 @@ func (si *SpatialIndex) Nearest(lat, lng float64, radiusMeters float64) []Neares
 					results = append(results, NearestResult{
 						Location:       loc,
 						DistanceMeters: dist,
+						DirectionScore: dist,
 					})
 				}
 			}
@@ -118,6 +120,59 @@ func (si *SpatialIndex) NearestOne(lat, lng float64, radiusMeters float64) *Near
 					best = &NearestResult{
 						Location:       loc,
 						DistanceMeters: dist,
+						DirectionScore: dist,
+					}
+				}
+			}
+		}
+	}
+
+	return best
+}
+
+// NearestOneDirectional finds the best matching location within radiusMeters,
+// taking into account the current direction of travel. travelBearing is the
+// forward azimuth in radians derived from the last two resolved track points
+// (use math.NaN() when the direction is not yet known, e.g. for the first two
+// points of a track). directionWeight controls how strongly the bearing
+// difference penalises off-course candidates (0 = pure distance, 1 = balanced,
+// 2 = strong directional preference).
+//
+// Each candidate's DirectionScore is computed as:
+//
+//	score = distance * (1 + weight*(1-cos(Δθ))/2)
+//
+// where Δθ is the angle between travelBearing and the bearing from the query
+// point to the candidate. The candidate with the lowest score is returned.
+func (si *SpatialIndex) NearestOneDirectional(lat, lng float64, radiusMeters float64, travelBearing float64, directionWeight float64) *NearestResult {
+	queryLatLng := s2.LatLngFromDegrees(lat, lng)
+	queryPoint := s2.PointFromLatLng(queryLatLng)
+
+	angle := s1.Angle(radiusMeters / 6371000)
+	cap := s2.CapFromCenterAngle(queryPoint, angle)
+
+	rc := &s2.RegionCoverer{
+		MinLevel: si.level,
+		MaxLevel: si.level,
+		MaxCells: 20,
+	}
+	cellUnion := rc.Covering(cap)
+
+	var best *NearestResult
+	for _, cellID := range cellUnion {
+		if locs, ok := si.data[cellID]; ok {
+			for _, loc := range locs {
+				dist := haversineDistance(lat, lng, loc.Lat, loc.Lng)
+				if dist > radiusMeters {
+					continue
+				}
+				candidateBearing := bearing(lat, lng, loc.Lat, loc.Lng)
+				score := directionScore(dist, travelBearing, candidateBearing, directionWeight)
+				if best == nil || score < best.DirectionScore {
+					best = &NearestResult{
+						Location:       loc,
+						DistanceMeters: dist,
+						DirectionScore: score,
 					}
 				}
 			}

@@ -1,6 +1,8 @@
 package s2store
 
 import (
+	"math"
+
 	"mnezerka/geonet/config"
 	"mnezerka/geonet/log"
 	"mnezerka/geonet/store"
@@ -62,6 +64,7 @@ func (s *S2Store) GetStat() store.Stat {
 }
 
 func (s *S2Store) AddGpx(track *tracks.Track) error {
+	var prevPointId int64 = NIL_ID
 	var lastPointId int64 = NIL_ID
 	var finalPointId int64 = NIL_ID
 
@@ -85,10 +88,27 @@ func (s *S2Store) AddGpx(track *tracks.Track) error {
 		isBegin := i == 0
 		isEnd := i == len(track.Points)-1
 
-		nearest := s.index.NearestOne(point.Latitude, point.Longitude, float64(s.cfg.MatchMaxDistance))
+		// Compute travel bearing from the last two resolved points.
+		// math.NaN() signals "unknown" to NearestOneDirectional so it falls
+		// back to pure distance, matching the behaviour before this feature.
+		travelBearing := math.NaN()
+		if prevPointId != NIL_ID && lastPointId != NIL_ID {
+			prev := s.index.GetLocation(prevPointId)
+			last := s.index.GetLocation(lastPointId)
+			if prev != nil && last != nil {
+				travelBearing = bearing(prev.Lat, prev.Lng, last.Lat, last.Lng)
+			}
+		}
+
+		nearest := s.index.NearestOneDirectional(
+			point.Latitude, point.Longitude,
+			float64(s.cfg.MatchMaxDistance),
+			travelBearing,
+			s.cfg.MatchDirectionWeight,
+		)
 
 		if nearest != nil {
-			log.Debugf("reusing point %d %.1fm", nearest.Location.Id, nearest.DistanceMeters)
+			log.Debugf("reusing point %d %.1fm (score %.2f)", nearest.Location.Id, nearest.DistanceMeters, nearest.DirectionScore)
 			s.stat.PointsReused++
 
 			nearest.Location.Begin = nearest.Location.Begin || isBegin
@@ -121,7 +141,6 @@ func (s *S2Store) AddGpx(track *tracks.Track) error {
 
 			log.Debugf("edge id: %v", edgeId)
 
-			//edge, ok := s.edges[edgeId]
 			edge, ok := s.edges[edgeId]
 			if ok {
 				log.Debugf("reusing existing edge: %v", edgeId)
@@ -139,7 +158,8 @@ func (s *S2Store) AddGpx(track *tracks.Track) error {
 				s.updateCrossingForEdgePoints(edgeId)
 			}
 		}
-		// remember current point id for next iteration (for edge construction)
+		// advance the two-point direction window
+		prevPointId = lastPointId
 		lastPointId = finalPointId
 	}
 

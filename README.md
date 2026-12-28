@@ -58,11 +58,50 @@ Algorithm for building the network:
     - if such point exists, reuse it, else register as new point
     - create edge for each newly registered point
 
-Use `--match-max-dist meters` flag to configure matching algoritm. Setting
+#### Distance-based matching
+
+Use `--match-max-dist meters` flag to configure the matching algorithm. Setting
 distance in meters affects searching of existing points which are nearby.
 
-* the bigger the value -> less points in net, but details are lost
-* the smaller the value -> more points in net, more details, but tracks are not merged properly
+* the bigger the value → less points in net, but details are lost
+* the smaller the value → more points in net, more details, but tracks are not merged properly
+
+#### Direction-aware matching
+
+By default the nearest-point search also takes the current direction of travel
+into account. The direction is derived from the last two resolved track points.
+Candidates that are ahead of the track are preferred over equally-close (or even
+slightly closer) candidates that are behind or sideways.
+
+This is controlled by `--match-dir-weight`:
+
+| value | effect |
+|---|---|
+| `0.0` | pure distance — identical to the original behaviour |
+| `0.5` | mild bias; a behind-candidate is penalised ×1.5 |
+| `1.0` | balanced *(default)*; a behind-candidate is penalised ×2 |
+| `2.0` | strong bias; a behind-candidate is penalised ×3 |
+
+The penalty formula applied to each candidate's raw distance is:
+
+```
+score = distance × (1 + weight × (1 − cos(Δθ)) / 2)
+```
+
+where `Δθ` is the angle between the direction of travel and the bearing toward
+the candidate. Direction is unavailable for the first two points of every
+track, in which case the algorithm falls back to pure distance matching.
+
+```bash
+# default balanced direction preference
+./geonet net files --match-max-dist 50 --match-dir-weight 1.0
+
+# disable direction weighting (pure distance)
+./geonet net files --match-max-dist 50 --match-dir-weight 0
+
+# strong direction preference
+./geonet net files --match-max-dist 50 --match-dir-weight 2.0
+```
 
 Source tracks:
 

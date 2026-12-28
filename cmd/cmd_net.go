@@ -99,6 +99,7 @@ func init() {
 	cmdNet.PersistentFlags().BoolVarP(&cmdGenInterpolate, "interpolate", "i", false, "interpolate tracks before adding to geonet")
 	cmdNet.PersistentFlags().Int64Var(&config.Cfg.InterpolationDistance, "int-dist", config.Cfg.InterpolationDistance, "distance for interpolation in meters")
 	cmdNet.PersistentFlags().Int64Var(&config.Cfg.MatchMaxDistance, "match-max-dist", config.Cfg.MatchMaxDistance, "maximal distance in meters for matching new points against points in geonet")
+	cmdNet.PersistentFlags().Float64Var(&config.Cfg.MatchDirectionWeight, "match-dir-weight", config.Cfg.MatchDirectionWeight, "direction bias for point matching: 0=distance only, 1=balanced, 2=strong direction preference")
 	cmdNet.PersistentFlags().IntVar(&cmdGenLimit, "limit", -1, "max number of tracks to be processed")
 
 	cmdNet.PersistentFlags().StringVar(&cmdGenLoadPath, "load", "", "load geo network from file before processing")
